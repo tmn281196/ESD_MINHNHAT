@@ -7,6 +7,7 @@ using System.Reflection;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Documents;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Shapes;
 using System.Windows.Threading;
@@ -18,15 +19,13 @@ namespace ESDCloudViewer;
 
 /// <summary>
 /// Main window: one block per watched line (the PCs writing it and its conveyor map, drawn like the ESDCMS monitor),
-/// the latest status changes of all lines, the console log (English) and the Firebase group with Settings / Check
-/// settings / Watch / Stop. Rebuilt every second from the watchers' snapshots. With saved settings it signs in and
-/// starts watching by itself; the first answer of each stream is the current state, so the map is right at once.
+/// the change history of the box clicked on a map, the console log (English) and the Firebase group with Settings /
+/// Check settings / Watch / Stop. Rebuilt every second from the watchers' snapshots. With saved settings it signs in
+/// and starts watching by itself; the first answer of each stream is the current state, so the map is right at once.
 /// </summary>
 public partial class MainWindow : Window
 {
 	private const int LogMax = 1000;
-
-	private const int EventsShown = 30;
 
 	/// <summary>ESDCMS writes at least every 60 s (CloudUploader): later than this = the PC is not writing.</summary>
 	private const double PcLateS = 150;
@@ -73,6 +72,9 @@ public partial class MainWindow : Window
 	private ViewerSettings _settings;
 
 	private readonly List<LineWatcher> _watchers = new List<LineWatcher>();
+
+	/// <summary>The box whose change history is shown (line, padded id "05"); null = none picked. Clicking a box toggles it.</summary>
+	private (string Line, string Box)? _selected;
 
 	/// <summary>Key of the state text while signing in or checking; null = idle.</summary>
 	private string _busyKey;
@@ -374,7 +376,7 @@ public partial class MainWindow : Window
 		{
 			LinesPanel.Children.Add(LineBlock(w.Line, snap));
 		}
-		RenderEvents(snaps);
+		RenderHistory(snaps);
 	}
 
 	/// <summary>One line: title, its PCs on one row, its conveyor map.</summary>
@@ -406,7 +408,7 @@ public partial class MainWindow : Window
 			}
 		}
 		block.Children.Add(head);
-		block.Children.Add(ConveyorMap(snap));
+		block.Children.Add(ConveyorMap(line, snap));
 		return block;
 	}
 
@@ -451,10 +453,11 @@ public partial class MainWindow : Window
 	/// The conveyor map of a line, drawn like the ESDCMS monitor: a light-blue conveyor with 20 dashed slots and every box
 	/// on its slot (pos), coloured by its status, in a Viewbox so it fits the width of the window.
 	/// </summary>
-	private UIElement ConveyorMap(LineSnapshot snap)
+	private UIElement ConveyorMap(string line, LineSnapshot snap)
 	{
 		double width = Edge + Slots * (Tile + TileGap);
 		Canvas c = new Canvas { Width = width + 2 * Edge, Height = Tile + 4 * Edge };
+		int highlightPos = -1;      // slot of the box whose history is open, outlined after every tile is drawn
 		Rectangle conveyor = new Rectangle { Width = width, Height = Tile + 2 * Edge, Fill = ConveyorBrush };
 		Canvas.SetLeft(conveyor, Edge);
 		Canvas.SetTop(conveyor, Edge);
@@ -500,6 +503,12 @@ public partial class MainWindow : Window
 				{
 					unused.ToolTip = Lang.T("S.Ev.Box") + " " + name + " · " + Look("N").name;
 					unused.Children.Add(new TextBlock { Text = name, Foreground = Brushes.White, FontSize = 34.0, FontWeight = FontWeights.Bold, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center });
+					unused.Cursor = Cursors.Hand;
+					unused.MouseLeftButtonUp += delegate { ToggleSelected(line, name); };
+					if (_selected.HasValue && _selected.Value.Line == line && _selected.Value.Box == name)
+					{
+						highlightPos = i;
+					}
 				}
 				Canvas.SetLeft(unused, SlotLeft(i));
 				Canvas.SetTop(unused, 2 * Edge);
@@ -534,12 +543,34 @@ public partial class MainWindow : Window
 						+ ((b["pc"] != null) ? (Environment.NewLine + "PC " + (string)b["pc"]) : "")
 				};
 				tile.Children.Add(new TextBlock { Text = p.Name, Foreground = fore, FontSize = 34.0, FontWeight = FontWeights.Bold, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center });
+				tile.Cursor = Cursors.Hand;
+				string boxId = p.Name;
+				tile.MouseLeftButtonUp += delegate { ToggleSelected(line, boxId); };
+				if (_selected.HasValue && _selected.Value.Line == line && _selected.Value.Box == boxId)
+				{
+					highlightPos = pos;
+				}
 				Canvas.SetLeft(tile, SlotLeft(pos));
 				Canvas.SetTop(tile, 2 * Edge);
 				c.Children.Add(tile);
 			}
 		}
+		if (highlightPos >= 0)
+		{
+			// A thin dark outline inside the tile marks the box whose history is open (on top, so it is not hit-tested).
+			Rectangle outline = new Rectangle { Width = Tile - 6.0, Height = Tile - 6.0, Stroke = Brushes.Black, StrokeThickness = 4.0, Fill = Brushes.Transparent, IsHitTestVisible = false };
+			Canvas.SetLeft(outline, SlotLeft(highlightPos) + 3.0);
+			Canvas.SetTop(outline, 2 * Edge + 3.0);
+			c.Children.Add(outline);
+		}
 		return new Viewbox { Child = c, Stretch = Stretch.Uniform, StretchDirection = StretchDirection.Both, HorizontalAlignment = HorizontalAlignment.Left, MaxHeight = 150.0 };
+	}
+
+	/// <summary>Clicking a box opens its change history; clicking the same box again closes it.</summary>
+	private void ToggleSelected(string line, string box)
+	{
+		_selected = (_selected.HasValue && _selected.Value.Line == line && _selected.Value.Box == box) ? ((string, string)?)null : (line, box);
+		Render();
 	}
 
 	private static double SlotLeft(int pos)
@@ -547,77 +578,68 @@ public partial class MainWindow : Window
 		return 2 * Edge + pos * (Tile + TileGap);
 	}
 
-	/// <summary>The latest status changes of all lines, newest first.</summary>
-	private void RenderEvents(List<(LineWatcher w, LineSnapshot snap)> snaps)
+	/// <summary>
+	/// The change history of the picked box, drawn as a horizontal strip (oldest on the left, newest on the right). A
+	/// line's events are its latest 30 status changes (what ESDCMS writes), so this shows the recent ones for that box.
+	/// </summary>
+	private void RenderHistory(List<(LineWatcher w, LineSnapshot snap)> snaps)
 	{
-		EventPanel.Children.Clear();
-		List<(string line, string key, JObject e)> all = new List<(string, string, JObject)>();
-		bool loaded = false;
-		foreach ((LineWatcher w, LineSnapshot snap) in snaps)
+		HistoryPanel.Children.Clear();
+		if (_selected.HasValue && !snaps.Any(((LineWatcher w, LineSnapshot snap) x) => x.w.Line == _selected.Value.Line))
 		{
-			loaded |= snap.EventsLoaded;
-			if (snap.Events == null)
-			{
-				continue;
-			}
-			foreach (JProperty p in snap.Events.Properties())
-			{
-				if (p.Value is JObject e)
-				{
-					all.Add((w.Line, p.Name, e));
-				}
-			}
+			_selected = null;                                   // its line stopped being watched
 		}
-		if (all.Count == 0)
+		if (!_selected.HasValue)
 		{
-			EventPanel.Children.Add(EmptyText(Lang.T(loaded ? "S.Empty.NoEvents" : "S.Loading")));
+			HistoryTitle.Text = Lang.T("S.Sec.History");
+			HistoryPanel.Children.Add(EmptyText(Lang.T("S.Hist.Hint")));
 			return;
 		}
-		EventPanel.Children.Add(EventRow(Header(Lang.T("S.Ev.Time")), Header(Lang.T("S.Ev.Line")), Header(Lang.T("S.Ev.Box")), Header(Lang.T("S.Ev.Status"))));
-		foreach ((string line, string key, JObject e) in all.OrderByDescending(((string line, string key, JObject e) x) => x.key, StringComparer.Ordinal).Take(EventsShown))
+		string line = _selected.Value.Line;
+		string boxId = _selected.Value.Box;
+		HistoryTitle.Text = Lang.F("S.Hist.Title", line, boxId);
+		LineSnapshot snap = snaps.First(((LineWatcher w, LineSnapshot snap) x) => x.w.Line == line).snap;
+		if (!snap.EventsLoaded)
 		{
+			HistoryPanel.Children.Add(EmptyText(Lang.T("S.Loading")));
+			return;
+		}
+		int boxNum = int.TryParse(boxId, out int bn) ? bn : -1;
+		List<(string key, JObject e)> evs = new List<(string, JObject)>();
+		foreach (JProperty p in snap.Events?.Properties() ?? Enumerable.Empty<JProperty>())
+		{
+			if (p.Value is JObject e && ((int?)e["box"] ?? -1) == boxNum)
+			{
+				evs.Add((p.Name, e));
+			}
+		}
+		if (evs.Count == 0)
+		{
+			HistoryPanel.Children.Add(EmptyText(Lang.T("S.Hist.None")));
+			return;
+		}
+		WrapPanel row = new WrapPanel { Orientation = Orientation.Horizontal };
+		bool first = true;
+		foreach ((string key, JObject e) in evs.OrderBy(((string key, JObject e) x) => x.key, StringComparer.Ordinal))
+		{
+			if (!first)
+			{
+				row.Children.Add(new TextBlock { Text = "→", Foreground = Muted, FontWeight = FontWeights.Bold, FontSize = 18.0, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4.0, 0.0, 4.0, 0.0) });
+			}
+			first = false;
 			(Brush back, Brush fore, string name) = Look((string)e["s"]);
-			Border chip = new Border
+			StackPanel item = new StackPanel { Margin = new Thickness(0.0, 4.0, 0.0, 4.0), VerticalAlignment = VerticalAlignment.Center };
+			item.Children.Add(new Border
 			{
 				Background = back,
 				MinWidth = 96.0,
-				Padding = new Thickness(8.0, 1.0, 8.0, 1.0),
-				HorizontalAlignment = HorizontalAlignment.Left,
+				Padding = new Thickness(8.0, 3.0, 8.0, 3.0),
 				Child = new TextBlock { Text = name, Foreground = fore, FontWeight = FontWeights.Bold, HorizontalAlignment = HorizontalAlignment.Center }
-			};
-			int box = (int?)e["box"] ?? 0;
-			EventPanel.Children.Add(EventRow(new TextBlock { Text = Clock((long?)e["t"] ?? 0), Foreground = Ink },
-				new TextBlock { Text = line, Foreground = Ink, FontWeight = FontWeights.SemiBold },
-				new TextBlock { Text = box.ToString("00"), Foreground = Ink, FontWeight = FontWeights.SemiBold }, chip));
+			});
+			item.Children.Add(new TextBlock { Text = Clock((long?)e["t"] ?? 0), Foreground = Muted, FontSize = 12.0, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0.0, 2.0, 0.0, 0.0) });
+			row.Children.Add(item);
 		}
-	}
-
-	private static TextBlock Header(string text)
-	{
-		return new TextBlock { Text = text, FontWeight = FontWeights.Bold, Foreground = Muted };
-	}
-
-	private static Border EventRow(UIElement time, UIElement line, UIElement box, UIElement status)
-	{
-		Grid g = new Grid();
-		g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(200.0) });
-		g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(80.0) });
-		g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(80.0) });
-		g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.0, GridUnitType.Star) });
-		Grid.SetColumn(line, 1);
-		Grid.SetColumn(box, 2);
-		Grid.SetColumn(status, 3);
-		g.Children.Add(time);
-		g.Children.Add(line);
-		g.Children.Add(box);
-		g.Children.Add(status);
-		return new Border
-		{
-			BorderBrush = CardLine,
-			BorderThickness = new Thickness(0.0, 0.0, 0.0, 1.0),
-			Padding = new Thickness(6.0, 5.0, 6.0, 5.0),
-			Child = g
-		};
+		HistoryPanel.Children.Add(row);
 	}
 
 	/// <summary>Colour, text colour and name of a box status, as on the ESDCMS monitor.</summary>

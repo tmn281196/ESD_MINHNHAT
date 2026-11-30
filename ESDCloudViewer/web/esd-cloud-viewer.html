@@ -53,6 +53,12 @@
   td, th { text-align: left; padding: 5px 14px 5px 6px; border-bottom: 1px solid var(--cardLine); }
   th { color: var(--muted); }
   .st { display: inline-block; min-width: 96px; text-align: center; font-weight: 700; padding: 0 8px; }
+  /* Change history of one box, laid out horizontally (oldest on the left, newest on the right). */
+  .histrow { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 6px 4px; }
+  .hitem { display: flex; flex-direction: column; align-items: center; gap: 3px; }
+  .hchip { display: inline-block; min-width: 96px; text-align: center; font-weight: 700; padding: 3px 10px; }
+  .htime { font: 12px "JetBrains Mono", Consolas, monospace; color: var(--muted); }
+  .harrow { align-self: center; color: var(--muted); font-weight: 700; font-size: 18px; padding: 0 2px; }
   .log { background: var(--log); color: #fff; height: 160px; display: flex; flex-direction: column; }
   .log .h { background: var(--logHead); padding: 2px 5px 2px 8px; font-weight: 700; display: flex; align-items: center; gap: 2px; }
   .log .h span { flex: 1; }
@@ -95,7 +101,7 @@
   <div class="legend" id="legend"></div>
   <div class="empty" id="empty"></div>
   <div id="lines"></div>
-  <div id="eventsBox" hidden><h3 data-t="events"></h3><div id="events"></div></div>
+  <div id="historyBox" hidden><h3 id="historyTitle"></h3><div id="history"></div></div>
 </main>
 <div class="log" id="logBox"><div class="h"><span>&gt;_ Console Log</span><button class="lbtn" id="logToggle"></button><button class="lbtn" id="logClear">🗑</button></div><pre id="log"></pre></div>
 <footer>
@@ -129,7 +135,8 @@
 const TEXT = {
   en: { name: "English", inactive: "Inactive", warning: "Warning", active: "Active", offline: "Offline", notInUse: "Not in use", unknown: "Not heard yet",
         notWatching: "Not watching. Enter the Firebase settings (Settings), then press Watch.", line: "Line", lineT: "Line {0}", db: "Database",
-        settings: "Settings", watch: "Watch", stop: "Stop", events: "Latest status changes", time: "Time", box: "Box", status: "New status",
+        settings: "Settings", watch: "Watch", stop: "Stop", box: "Box",
+        history: "Change history", histTitle: "Line {0} · Box {1}", histHint: "Click a box to see its change history.", histNone: "No status change recorded for this box yet.",
         noPc: "No PC writes this line yet", lastWrite: "last write {0}", rf: "RF Gateway", cb: "Control Box", conveyor: "Conveyor",
         connected: "connected", notConnected: "not connected", run: "moving", stopped: "stopped", never: "never", loading: "Loading…",
         noEvents: "No status change yet.", since: "Since {0}", heard: "Heard {0}", sec: "{0} s ago", min: "{0} min ago", hour: "{0} h ago", day: "{0} days ago",
@@ -139,7 +146,8 @@ const TEXT = {
         lines: "Lines (Net ID, e.g. 03, 02; empty = all)", ok: "OK", cancel: "Cancel", clearKey: "Clear key", allLines: "all", noLines: "No line in the database yet.", loadKey: "Load key.json", logHide: "Hide the log window (logging continues)", logShow: "Show the log window", logClear: "Clear log", missing: "Fill in every field; lines: 2 hex digits separated by commas (e.g. 03, 02), empty = all." },
   ko: { name: "한국어", inactive: "비활성", warning: "경고", active: "활성", offline: "오프라인", notInUse: "미사용", unknown: "아직 응답 없음",
         notWatching: "보기 중이 아닙니다. Firebase 설정(설정)을 입력한 뒤 보기를 누르세요.", line: "라인", lineT: "라인 {0}", db: "데이터베이스",
-        settings: "설정", watch: "보기", stop: "중지", events: "최근 상태 변경", time: "시각", box: "박스", status: "새 상태",
+        settings: "설정", watch: "보기", stop: "중지", box: "박스",
+        history: "변경 이력", histTitle: "라인 {0} · 박스 {1}", histHint: "박스를 클릭하면 해당 박스의 변경 이력이 표시됩니다.", histNone: "이 박스의 상태 변경 기록이 아직 없습니다.",
         noPc: "아직 이 라인을 기록하는 PC가 없습니다", lastWrite: "마지막 기록 {0}", rf: "RF 게이트웨이", cb: "컨트롤 박스", conveyor: "컨베이어",
         connected: "연결됨", notConnected: "연결 안 됨", run: "작동 중", stopped: "정지", never: "없음", loading: "불러오는 중…",
         noEvents: "아직 상태 변경이 없습니다.", since: "{0}부터", heard: "수신 {0}", sec: "{0}초 전", min: "{0}분 전", hour: "{0}시간 전", day: "{0}일 전",
@@ -149,7 +157,8 @@ const TEXT = {
         lines: "라인 (Net ID, 예: 03, 02; 비우면 전체)", ok: "확인", cancel: "취소", clearKey: "키 지우기", allLines: "전체", noLines: "아직 데이터베이스에 라인이 없습니다.", loadKey: "key.json 불러오기", logHide: "로그 창 숨기기 (기록은 계속됨)", logShow: "로그 창 표시", logClear: "로그 지우기", missing: "모든 칸을 입력하세요. 라인은 16진수 2자리를 쉼표로 구분 (예: 03, 02), 비우면 전체." },
   th: { name: "ไทย", inactive: "ไม่ทำงาน", warning: "เตือน", active: "ทำงาน", offline: "ออฟไลน์", notInUse: "ไม่ได้ใช้", unknown: "ยังไม่ได้ยิน",
         notWatching: "ยังไม่ได้ดู ใส่การตั้งค่า Firebase (ตั้งค่า) แล้วกด ดู", line: "ไลน์", lineT: "ไลน์ {0}", db: "ฐานข้อมูล",
-        settings: "ตั้งค่า", watch: "ดู", stop: "หยุด", events: "การเปลี่ยนสถานะล่าสุด", time: "เวลา", box: "กล่อง", status: "สถานะใหม่",
+        settings: "ตั้งค่า", watch: "ดู", stop: "หยุด", box: "กล่อง",
+        history: "ประวัติการเปลี่ยนสถานะ", histTitle: "ไลน์ {0} · กล่อง {1}", histHint: "คลิกกล่องเพื่อดูประวัติการเปลี่ยนสถานะของกล่องนั้น", histNone: "ยังไม่มีบันทึกการเปลี่ยนสถานะของกล่องนี้",
         noPc: "ยังไม่มี PC เขียนไลน์นี้", lastWrite: "เขียนล่าสุด {0}", rf: "RF เกตเวย์", cb: "Control Box", conveyor: "สายพาน",
         connected: "เชื่อมต่อแล้ว", notConnected: "ไม่ได้เชื่อมต่อ", run: "กำลังเดิน", stopped: "หยุด", never: "ยังไม่เคย", loading: "กำลังโหลด…",
         noEvents: "ยังไม่มีการเปลี่ยนสถานะ", since: "ตั้งแต่ {0}", heard: "ได้ยินล่าสุด {0}", sec: "{0} วินาทีที่แล้ว", min: "{0} นาทีที่แล้ว", hour: "{0} ชั่วโมงที่แล้ว", day: "{0} วันที่แล้ว",
@@ -338,6 +347,8 @@ async function watch() {
 const LOOK = { A: ["var(--active)", "#000", "active"], W: ["var(--warning)", "#fff", "warning"], I: ["var(--inactive)", "#000", "inactive"],
                O: ["var(--offline)", "#fff", "offline"], U: ["var(--offline)", "#fff", "unknown"], N: ["var(--unused)", "#fff", "notInUse"] };
 const look = (s) => LOOK[s] || ["var(--unused)", "#fff", null];
+// The box whose change history is shown (line + padded id, e.g. "05"); null = none picked, clicking a box toggles it.
+let selected = null;
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 function ago(ms) {
   if (!ms) return T("never");
@@ -361,11 +372,14 @@ function pcChip(name, pc) {
 
 // Conveyor map, same sizes as the ESDCMS monitor: 20 slots of 90 px, 5 px apart, on a light-blue conveyor.
 // On a narrow screen (phone) the conveyor is drawn as 2 rows of 10 slots, so the box numbers stay readable.
-function map(boxes) {
+function map(line, boxes) {
   const tile = 90, gap = 5, edge = 5, n = 20, perRow = window.innerWidth < 700 ? 10 : 20, rows = n / perRow;
   const width = edge + perRow * (tile + gap), rowH = tile + 4 * edge;
   const x = (pos) => 2 * edge + (pos % perRow) * (tile + gap);
   const y = (pos) => Math.floor(pos / perRow) * rowH + 2 * edge;
+  // A thin dark outline inside the tile marks the box whose history is open (clicked).
+  const hi = (pos, id) => (selected && selected.line === line && selected.box === id)
+    ? '<rect x="' + (x(pos) + 3) + '" y="' + (y(pos) + 3) + '" width="' + (tile - 6) + '" height="' + (tile - 6) + '" fill="none" stroke="#111" stroke-width="4"/>' : "";
   let svg = '<svg class="map" viewBox="0 0 ' + (width + 2 * edge) + " " + rows * rowH + '" preserveAspectRatio="xMinYMin meet">';
   for (let r = 0; r < rows; r++) svg += '<rect x="' + edge + '" y="' + (r * rowH + edge) + '" width="' + width + '" height="' + (tile + 2 * edge) + '" fill="var(--conveyor)"/>';
   for (let i = 0; i < n; i++) svg += '<rect x="' + x(i) + '" y="' + y(i) + '" width="' + tile + '" height="' + tile + '" fill="#fff" stroke="red" stroke-dasharray="2 2"/>';
@@ -379,9 +393,14 @@ function map(boxes) {
     for (let i = 0; i < n; i++) {
       if (filled.has(i)) continue;
       const id = String(i + 1).padStart(2, "0"), named = !ids.has(id);
-      svg += "<g>" + (named ? "<title>" + esc(T("box") + " " + id + " · " + T("notInUse")) + "</title>" : "") +
+      if (!named) {
+        svg += '<g><rect x="' + x(i) + '" y="' + y(i) + '" width="' + tile + '" height="' + tile + '" fill="var(--unused)"/></g>';
+        continue;
+      }
+      svg += '<g data-line="' + esc(line) + '" data-box="' + id + '" style="cursor:pointer">' +
+             "<title>" + esc(T("box") + " " + id + " · " + T("notInUse")) + "</title>" +
              '<rect x="' + x(i) + '" y="' + y(i) + '" width="' + tile + '" height="' + tile + '" fill="var(--unused)"/>' +
-             (named ? '<text x="' + (x(i) + tile / 2) + '" y="' + (y(i) + tile / 2) + '" fill="#fff">' + id + "</text>" : "") + "</g>";
+             '<text x="' + (x(i) + tile / 2) + '" y="' + (y(i) + tile / 2) + '" fill="#fff">' + id + "</text>" + hi(i, id) + "</g>";
     }
   }
   for (const [id, b] of Object.entries(boxes || {})) {
@@ -390,8 +409,9 @@ function map(boxes) {
     if (pos < 0 || pos >= n) continue;
     const [bg, fg, key] = look(b.s);
     const tip = T("box") + " " + id + " · " + (key ? T(key) : b.s) + "\n" + T("since", clock(b.t)) + "\n" + T("heard", b.seen ? clock(b.seen) : T("never")) + (b.pc ? "\nPC " + b.pc : "");
-    svg += '<g><title>' + esc(tip) + '</title><rect x="' + x(pos) + '" y="' + y(pos) + '" width="' + tile + '" height="' + tile + '" fill="' + bg + '"/>' +
-           '<text x="' + (x(pos) + tile / 2) + '" y="' + (y(pos) + tile / 2) + '" fill="' + fg + '">' + esc(id) + "</text></g>";
+    svg += '<g data-line="' + esc(line) + '" data-box="' + esc(id) + '" style="cursor:pointer"><title>' + esc(tip) + '</title>' +
+           '<rect x="' + x(pos) + '" y="' + y(pos) + '" width="' + tile + '" height="' + tile + '" fill="' + bg + '"/>' +
+           '<text x="' + (x(pos) + tile / 2) + '" y="' + (y(pos) + tile / 2) + '" fill="' + fg + '">' + esc(id) + "</text>" + hi(pos, id) + "</g>";
   }
   return svg + "</svg>";
 }
@@ -421,7 +441,6 @@ function render() {
   $("state").textContent = state;
 
   $("empty").textContent = !watching ? T("notWatching") : (watchers.length === 0 && !busy) ? T("noLines") : "";
-  $("eventsBox").hidden = watchers.length === 0;
   const host = $("lines"), wanted = watchers.map((w) => w.line).join(",");
   if (host.dataset.lines !== wanted) {
     host.innerHTML = watchers.map(() => '<div class="line"><div class="lhead"></div><div class="lmap"></div></div>').join("");
@@ -434,18 +453,35 @@ function render() {
     else if (!w.pcs || !Object.keys(w.pcs).length) head += '<span class="warn">' + T("noPc") + "</span>";
     else head += Object.keys(w.pcs).sort().map((k) => pcChip(k, w.pcs[k] || {})).join("");
     setHtml(host.children[i].firstChild, head);
-    setHtml(host.children[i].lastChild, map(w.boxes));
+    setHtml(host.children[i].lastChild, map(w.line, w.boxes));
   });
 
-  const all = [];
-  for (const w of watchers) for (const [k, e] of Object.entries(w.events || {})) if (e) all.push([w.line, k, e]);
-  all.sort((a, b) => (a[1] < b[1] ? 1 : a[1] > b[1] ? -1 : 0));
-  setHtml($("events"), all.length === 0 ? '<div style="color:var(--muted)">' + T(watchers.some((w) => w.events) ? "noEvents" : "loading") + "</div>"
-    : "<table><tr><th>" + T("time") + "</th><th>" + T("line") + "</th><th>" + T("box") + "</th><th>" + T("status") + "</th></tr>" +
-      all.slice(0, 30).map(([line, , e]) => {
-        const [bg, fg, key] = look(e.s);
-        return "<tr><td>" + clock(e.t) + "</td><td><b>" + esc(line) + "</b></td><td><b>" + String(e.box).padStart(2, "0") + '</b></td><td><span class="st" style="background:' + bg + ";color:" + fg + '">' + (key ? T(key) : esc(e.s)) + "</span></td></tr>";
-      }).join("") + "</table>");
+  renderHistory();
+}
+
+// The change history of the picked box, drawn as a horizontal strip (oldest on the left). The events of a line are the
+// latest 30 status changes of the whole line (what ESDCMS writes), so this shows the recent ones that are that box's.
+function renderHistory() {
+  if (selected && !watchers.some((w) => w.line === selected.line)) selected = null;   // its line stopped being watched
+  $("historyBox").hidden = watchers.length === 0;
+  if (watchers.length === 0) return;
+  if (!selected) {
+    $("historyTitle").textContent = T("history");
+    setHtml($("history"), '<div style="color:var(--muted)">' + T("histHint") + "</div>");
+    return;
+  }
+  $("historyTitle").textContent = T("histTitle", selected.line, selected.box);
+  const w = watchers.find((x) => x.line === selected.line);
+  if (!w.events) { setHtml($("history"), '<div style="color:var(--muted)">' + T("loading") + "</div>"); return; }
+  const evs = Object.entries(w.events).filter(([, e]) => e && String(e.box).padStart(2, "0") === selected.box);
+  evs.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));                        // oldest -> newest (left -> right)
+  if (evs.length === 0) { setHtml($("history"), '<div style="color:var(--muted)">' + T("histNone") + "</div>"); return; }
+  setHtml($("history"), '<div class="histrow">' + evs.map(([, e], i) => {
+    const [bg, fg, key] = look(e.s);
+    return (i ? '<span class="harrow">&rarr;</span>' : "") +
+      '<div class="hitem"><span class="hchip" style="background:' + bg + ";color:" + fg + '">' + (key ? T(key) : esc(e.s)) +
+      '</span><span class="htime">' + clock(e.t) + "</span></div>";
+  }).join("") + "</div>");
 }
 
 // Replaces the content only when it changed (the page is drawn again every second: a box tooltip must stay open).
@@ -601,6 +637,14 @@ async function start() {
   if (hasAccount()) watch(); else openSettings();
 }
 
+// Click a box on any line's map to open (or, on the same box, close) its change history.
+$("lines").addEventListener("click", (e) => {
+  const g = e.target.closest && e.target.closest("[data-box]");
+  if (!g) return;
+  const line = g.getAttribute("data-line"), box = g.getAttribute("data-box");
+  selected = (selected && selected.line === line && selected.box === box) ? null : { line, box };
+  render();
+});
 $("bSettings").addEventListener("click", openSettings);
 $("bWatch").addEventListener("click", watch);
 $("bStop").addEventListener("click", () => { stopWatch(); log("Watch: stopped"); render(); });
