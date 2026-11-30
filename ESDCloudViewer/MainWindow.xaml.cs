@@ -646,31 +646,39 @@ public partial class MainWindow : Window
 		long t0 = zoomed ? _histZoom.Value : DayStart(nowMs);
 		long span = zoomed ? 3600000L : 86400000L;
 
-		// Sampled bar: one equal cell per sample (an hour in the day view, a minute when zoomed), coloured by the status in
-		// effect at the cell's start. No data (before the first change, or in the future) stays blank. Sampling, not smooth.
-		long sampleUnit = zoomed ? 60000L : 3600000L;
+		// Sampled to the minute (both views): one sample per minute, coloured by the status in effect then; equal-status
+		// minutes are merged into one star-sized block, so an hour is not a single flat block. No data (before the first
+		// change, or in the future) stays blank.
+		long sampleUnit = 60000L;
 		int cells = (int)(span / sampleUnit);
 		Grid bars = new Grid();
-		for (int j = 0; j < cells; j++)
+		int runStart = 0;
+		string runS = null;
+		void Flush(int endJ)
 		{
-			bars.ColumnDefinitions.Add(new ColumnDefinition());
+			int len = endJ - runStart;
+			if (len <= 0)
+			{
+				return;
+			}
+			bars.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(len, GridUnitType.Star) });
+			if (runS != null)
+			{
+				(Brush back, _, string name) = Look(runS);
+				Border cell = new Border { Background = back, ToolTip = name + " · " + Clock(t0 + (long)runStart * sampleUnit) + " → " + Clock(t0 + (long)endJ * sampleUnit) };
+				Grid.SetColumn(cell, bars.ColumnDefinitions.Count - 1);
+				bars.Children.Add(cell);
+			}
 		}
-		for (int j = 0; j < cells; j++)
+		for (int j = 0; j <= cells; j++)
 		{
-			long cellStart = t0 + (long)j * sampleUnit;
-			if (cellStart > nowMs)
+			string s = (j < cells && t0 + (long)j * sampleUnit <= nowMs) ? StatusAt(evs, t0 + (long)j * sampleUnit) : null;
+			if (s != runS)
 			{
-				break;                                          // future: blank
+				Flush(j);
+				runStart = j;
+				runS = s;
 			}
-			string s = StatusAt(evs, cellStart);
-			if (s == null)
-			{
-				continue;                                       // before the first change: blank
-			}
-			(Brush back, _, string name) = Look(s);
-			Border cell = new Border { Background = back, ToolTip = name + " · " + Clock(cellStart) };
-			Grid.SetColumn(cell, j);
-			bars.Children.Add(cell);
 		}
 
 		// Marks: a gridline at every hour (day view) or every 5 min (zoomed); the time is shown under each.

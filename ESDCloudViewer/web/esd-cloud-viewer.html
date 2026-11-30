@@ -510,17 +510,20 @@ function renderHistory() {
 
   const now = Date.now();
   const t0 = zoomed ? histZoom : dayStart(now), span = zoomed ? HOUR : DAY;
-  const sampleUnit = zoomed ? MIN : HOUR, cells = Math.round(span / sampleUnit);       // 60 minutes / 24 hours
-  // Sampled bar: one cell per sample, coloured by the status in effect at the cell's start; no data = blank.
-  let segHtml = "";
-  for (let j = 0; j < cells; j++) {
-    const cs = t0 + j * sampleUnit;
-    if (cs > now) break;                                                               // future: blank
-    const s = statusAt(evs, cs);
-    if (!s) continue;                                                                  // before the first change: blank
-    const [bg, , key] = look(s);
-    segHtml += '<div class="hseg" style="left:' + (j / cells * 100) + "%;width:" + (100 / cells + 0.2) +
-      "%;background:" + bg + '" title="' + esc((key ? T(key) : s) + " · " + clock(cs)) + '"></div>';
+  // Sampled to the minute (both views): one sample per minute, coloured by the status in effect then; equal-status
+  // minutes are merged into one block, so an hour is not a single flat block. No data (before the first change, or in
+  // the future) stays blank.
+  const cells = Math.round(span / MIN);
+  let segHtml = "", runStart = 0, runS = null;
+  const flushRun = (endJ) => {
+    if (!runS) return;
+    const [bg, , key] = look(runS);
+    segHtml += '<div class="hseg" style="left:' + (runStart / cells * 100) + "%;width:" + ((endJ - runStart) / cells * 100 + 0.05) +
+      "%;background:" + bg + '" title="' + esc((key ? T(key) : runS) + " · " + clock(t0 + runStart * MIN) + " → " + clock(t0 + endJ * MIN)) + '"></div>';
+  };
+  for (let j = 0; j <= cells; j++) {
+    const s = (j < cells && t0 + j * MIN <= now) ? statusAt(evs, t0 + j * MIN) : null;
+    if (s !== runS) { flushRun(j); runStart = j; runS = s; }
   }
   const showNow = now >= t0 && now <= t0 + span;
   const nowHtml = showNow ? '<div class="hnow" style="left:' + ((now - t0) / span * 100) + '%"></div>' : "";
