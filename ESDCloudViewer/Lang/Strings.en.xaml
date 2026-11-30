@@ -14,6 +14,9 @@
   <sys:String x:Key="S.Hist.Title">Line {0} · Box {1}</sys:String>
   <sys:String x:Key="S.Hist.Hint">Click a box to see its change history.</sys:String>
   <sys:String x:Key="S.Hist.None">No status change recorded for this box yet.</sys:String>
+  <sys:String x:Key="S.Hist.Hour">Hour</sys:String>
+  <sys:String x:Key="S.Hist.Min">Minute</sys:String>
+  <sys:String x:Key="S.Hist.Sec">Second</sys:String>
   <sys:String x:Key="S.Pc.LastWrite">last write {0}</sys:String>
   <sys:String x:Key="S.Pc.Rf">RF Gateway</sys:String>
   <sys:String x:Key="S.Pc.Cb">Control Box</sys:String>

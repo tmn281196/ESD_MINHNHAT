@@ -57,6 +57,9 @@ public sealed class ViewerSettings
 	/// <summary>The console log is hidden (only its title bar shows).</summary>
 	public bool LogCollapsed { get; set; }
 
+	/// <summary>Time scale of the box history chart: "hour" (24 h), "min" (60 min) or "sec" (60 s).</summary>
+	public string HistMode { get; set; } = "hour";
+
 	/// <summary>The password in clear, in memory only.</summary>
 	[JsonIgnore]
 	public string Password { get; set; } = string.Empty;

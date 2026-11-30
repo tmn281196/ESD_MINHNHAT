@@ -115,6 +115,27 @@
         <Setter Property="FontSize" Value="18" />
         <Setter Property="VerticalAlignment" Value="Center" />
       </Style>
+      <!-- Time-scale buttons of the history chart (hour / minute / second); the active one is coloured in code. -->
+      <Style x:Key="HistModeButton" TargetType="{x:Type Button}">
+        <Setter Property="Height" Value="26" />
+        <Setter Property="Padding" Value="14 0" />
+        <Setter Property="FontSize" Value="13" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="Foreground" Value="#1F2A36" />
+        <Setter Property="Background" Value="#F4F6F9" />
+        <Setter Property="BorderBrush" Value="#D5DCE4" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="FrameworkElement.Cursor" Value="Hand" />
+        <Setter Property="Template">
+          <Setter.Value>
+            <ControlTemplate TargetType="{x:Type Button}">
+              <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" Padding="{TemplateBinding Padding}">
+                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+              </Border>
+            </ControlTemplate>
+          </Setter.Value>
+        </Setter>
+      </Style>
     </ResourceDictionary>
   </FrameworkElement.Resources>
   <Grid>
@@ -160,8 +181,14 @@
         <TextBlock Name="NotWatchingText" Text="{DynamicResource S.Empty.NotWatching}" FontSize="16" Foreground="#5B6B7C" Margin="0 14 0 0" TextWrapping="Wrap" />
         <StackPanel Name="LivePanel">
           <StackPanel Name="LinesPanel" />
-          <TextBlock Name="HistoryTitle" Style="{StaticResource SectionTitle}" Text="{DynamicResource S.Sec.History}" />
-          <StackPanel Name="HistoryPanel" HorizontalAlignment="Left" />
+          <StackPanel Orientation="Horizontal" Margin="0 16 0 8">
+            <TextBlock Name="HistoryTitle" Style="{StaticResource SectionTitle}" Text="{DynamicResource S.Sec.History}" Margin="0 0 12 0" VerticalAlignment="Center" />
+            <StackPanel Name="HistoryModes" Orientation="Horizontal" VerticalAlignment="Center">
+              <Button Name="ModeHour" Tag="hour" Style="{StaticResource HistModeButton}" Margin="0 0 -1 0" Content="{DynamicResource S.Hist.Hour}" Click="HistMode_Click" />
+              <Button Name="ModeMin" Tag="min" Style="{StaticResource HistModeButton}" Content="{DynamicResource S.Hist.Min}" Click="HistMode_Click" />
+            </StackPanel>
+          </StackPanel>
+          <StackPanel Name="HistoryPanel" HorizontalAlignment="Stretch" />
         </StackPanel>
       </StackPanel>
     </ScrollViewer>

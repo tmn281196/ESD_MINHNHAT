@@ -30,6 +30,13 @@ public partial class MainWindow : Window
 	/// <summary>ESDCMS writes at least every 60 s (CloudUploader): later than this = the PC is not writing.</summary>
 	private const double PcLateS = 150;
 
+	/// <summary>View window of the history chart per mode (ms): the whole current hour ("min") or day ("hour").</summary>
+	private static readonly Dictionary<string, long> HistSpans = new Dictionary<string, long>
+	{
+		["min"] = 3600000L,
+		["hour"] = 86400000L
+	};
+
 	// Conveyor map, same sizes as the ESDCMS monitor (Monitoring/RootCanvas.cs): 20 slots of 90 px, 5 px apart.
 	private const int Slots = 20;
 
@@ -579,8 +586,9 @@ public partial class MainWindow : Window
 	}
 
 	/// <summary>
-	/// The change history of the picked box, drawn as a horizontal strip (oldest on the left, newest on the right). A
-	/// line's events are its latest 30 status changes (what ESDCMS writes), so this shows the recent ones for that box.
+	/// The change history of the picked box as a time chart: a status bar over an evenly divided time axis, the segment
+	/// widths being how long the box kept each status. The window ends at "now" and is 60 s / 60 min / 24 h wide (the
+	/// mode). A line keeps its latest 30 status changes (what ESDCMS writes), so older changes may fall outside a window.
 	/// </summary>
 	private void RenderHistory(List<(LineWatcher w, LineSnapshot snap)> snaps)
 	{
@@ -589,6 +597,8 @@ public partial class MainWindow : Window
 		{
 			_selected = null;                                   // its line stopped being watched
 		}
+		HistoryModes.Visibility = _selected.HasValue ? Visibility.Visible : Visibility.Collapsed;
+		UpdateModeButtons();
 		if (!_selected.HasValue)
 		{
 			HistoryTitle.Text = Lang.T("S.Sec.History");
@@ -618,28 +628,148 @@ public partial class MainWindow : Window
 			HistoryPanel.Children.Add(EmptyText(Lang.T("S.Hist.None")));
 			return;
 		}
-		WrapPanel row = new WrapPanel { Orientation = Orientation.Horizontal };
-		bool first = true;
-		foreach ((string key, JObject e) in evs.OrderBy(((string key, JObject e) x) => x.key, StringComparer.Ordinal))
+		evs = evs.OrderBy(((string key, JObject e) x) => x.key, StringComparer.Ordinal).ToList();
+
+		string mode = (_settings.HistMode == "min") ? "min" : "hour";
+		long span = HistSpans[mode];
+		long nowMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+		long t0 = HistWindowStart(mode, nowMs);             // start of the current day (hour mode) or hour (minute mode)
+
+		// Sampled bar: one equal cell per sample (an hour in hour mode, a minute in minute mode), coloured by the status in
+		// effect at the cell's start. No data (before the first change, or in the future) stays blank. Sampling, not smooth.
+		long sampleUnit = (mode == "hour") ? 3600000L : 60000L;
+		int cells = (int)(span / sampleUnit);
+		Grid bars = new Grid();
+		for (int j = 0; j < cells; j++)
 		{
-			if (!first)
-			{
-				row.Children.Add(new TextBlock { Text = "→", Foreground = Muted, FontWeight = FontWeights.Bold, FontSize = 18.0, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4.0, 0.0, 4.0, 0.0) });
-			}
-			first = false;
-			(Brush back, Brush fore, string name) = Look((string)e["s"]);
-			StackPanel item = new StackPanel { Margin = new Thickness(0.0, 4.0, 0.0, 4.0), VerticalAlignment = VerticalAlignment.Center };
-			item.Children.Add(new Border
-			{
-				Background = back,
-				MinWidth = 96.0,
-				Padding = new Thickness(8.0, 3.0, 8.0, 3.0),
-				Child = new TextBlock { Text = name, Foreground = fore, FontWeight = FontWeights.Bold, HorizontalAlignment = HorizontalAlignment.Center }
-			});
-			item.Children.Add(new TextBlock { Text = Clock((long?)e["t"] ?? 0), Foreground = Muted, FontSize = 12.0, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0.0, 2.0, 0.0, 0.0) });
-			row.Children.Add(item);
+			bars.ColumnDefinitions.Add(new ColumnDefinition());
 		}
-		HistoryPanel.Children.Add(row);
+		for (int j = 0; j < cells; j++)
+		{
+			long cellStart = t0 + (long)j * sampleUnit;
+			if (cellStart > nowMs)
+			{
+				break;                                          // future: blank
+			}
+			string s = StatusAt(evs, cellStart);
+			if (s == null)
+			{
+				continue;                                       // before the first change: blank
+			}
+			(Brush back, _, string name) = Look(s);
+			Border cell = new Border { Background = back, ToolTip = name + " · " + Clock(cellStart) };
+			Grid.SetColumn(cell, j);
+			bars.Children.Add(cell);
+		}
+
+		// Marks: a gridline at every hour (hour mode) or every 5 min (minute mode); the time is shown under each.
+		long markUnit = (mode == "hour") ? 3600000L : 300000L;
+		int marks = (int)(span / markUnit);
+		Grid gridlines = new Grid();
+		for (int j = 0; j < marks; j++)
+		{
+			gridlines.ColumnDefinitions.Add(new ColumnDefinition());
+		}
+		for (int j = 1; j < marks; j++)
+		{
+			Border gl = new Border { BorderBrush = CardLine, BorderThickness = new Thickness(1.0, 0.0, 0.0, 0.0), IsHitTestVisible = false };
+			Grid.SetColumn(gl, j);
+			gridlines.Children.Add(gl);
+		}
+
+		// "Now" marker: a dark line at the current time within the window.
+		long nowRel = Math.Max(0L, Math.Min(span, nowMs - t0));
+		Grid nowOverlay = new Grid { IsHitTestVisible = false };
+		nowOverlay.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(Math.Max(1L, nowRel), GridUnitType.Star) });
+		nowOverlay.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(Math.Max(1L, span - nowRel), GridUnitType.Star) });
+		Border nowLine = new Border { BorderBrush = TitleInk, BorderThickness = new Thickness(0.0, 0.0, 2.0, 0.0) };
+		Grid.SetColumn(nowLine, 0);
+		nowOverlay.Children.Add(nowLine);
+
+		Grid trackArea = new Grid { Height = 30.0 };
+		trackArea.Children.Add(bars);
+		trackArea.Children.Add(gridlines);
+		trackArea.Children.Add(nowOverlay);
+		Border track = new Border { BorderBrush = CardLine, BorderThickness = new Thickness(1.0), Background = Brushes.White, Child = trackArea };
+
+		// Axis: the time under each mark (hour mode: 00, 01 … 24; minute mode: HH:mm).
+		FontFamily mono = TryFindResource("MonoFont") as FontFamily;
+		Grid axis = new Grid { Height = 18.0, Margin = new Thickness(0.0, 3.0, 0.0, 0.0) };
+		for (int j = 0; j < marks; j++)
+		{
+			axis.ColumnDefinitions.Add(new ColumnDefinition());
+		}
+		for (int j = 0; j <= marks; j++)
+		{
+			DateTime mt = DateTimeOffset.FromUnixTimeMilliseconds(t0 + (long)j * markUnit).LocalDateTime;
+			string text = (mode == "hour") ? (j == marks ? "24" : mt.Hour.ToString("00")) : mt.ToString("HH:mm");
+			TextBlock lbl = new TextBlock { Text = text, FontSize = 11.0, Foreground = Muted };
+			if (mono != null)
+			{
+				lbl.FontFamily = mono;
+			}
+			lbl.HorizontalAlignment = (j == marks) ? HorizontalAlignment.Right : HorizontalAlignment.Left;
+			Grid.SetColumn(lbl, (j == marks) ? (marks - 1) : j);
+			axis.Children.Add(lbl);
+		}
+
+		StackPanel chart = new StackPanel { HorizontalAlignment = HorizontalAlignment.Stretch };
+		chart.Children.Add(track);
+		chart.Children.Add(axis);
+		HistoryPanel.Children.Add(chart);
+	}
+
+	/// <summary>The status in effect at time t = the last change at or before t (evs are oldest -> newest); null = none.</summary>
+	private static string StatusAt(List<(string key, JObject e)> evs, long t)
+	{
+		string s = null;
+		for (int i = 0; i < evs.Count; i++)
+		{
+			long et = (long?)evs[i].e["t"] ?? 0;
+			if (et <= t)
+			{
+				s = (string)evs[i].e["s"];
+			}
+			else
+			{
+				break;
+			}
+		}
+		return s;
+	}
+
+	/// <summary>Start of the chart's window, aligned to the clock: the current day (hour mode) or hour (minute mode).</summary>
+	private static long HistWindowStart(string mode, long nowMs)
+	{
+		DateTime now = DateTimeOffset.FromUnixTimeMilliseconds(nowMs).LocalDateTime;
+		DateTime start = (mode == "hour") ? now.Date : new DateTime(now.Year, now.Month, now.Day, now.Hour, 0, 0);
+		return new DateTimeOffset(start).ToUnixTimeMilliseconds();
+	}
+
+	/// <summary>Switches the time scale of the history chart (hour / minute / second); remembered in cloudviewer.json.</summary>
+	private void HistMode_Click(object sender, RoutedEventArgs e)
+	{
+		if (sender is Button b && b.Tag is string mode && _settings.HistMode != mode)
+		{
+			_settings.HistMode = mode;
+			TrySave();
+			Render();
+		}
+	}
+
+	/// <summary>Colours the active time-scale button; the other stays light. Anything but "min" counts as hour.</summary>
+	private void UpdateModeButtons()
+	{
+		bool isMin = _settings.HistMode == "min";
+		SetModeButton(ModeHour, !isMin);
+		SetModeButton(ModeMin, isMin);
+	}
+
+	private static void SetModeButton(Button b, bool on)
+	{
+		b.Background = on ? TitleInk : CardBack;
+		b.Foreground = on ? Brushes.White : Ink;
+		b.BorderBrush = on ? TitleInk : CardLine;
 	}
 
 	/// <summary>Colour, text colour and name of a box status, as on the ESDCMS monitor.</summary>

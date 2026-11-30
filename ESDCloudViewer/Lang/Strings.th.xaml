@@ -14,6 +14,9 @@
   <sys:String x:Key="S.Hist.Title">ไลน์ {0} · กล่อง {1}</sys:String>
   <sys:String x:Key="S.Hist.Hint">คลิกกล่องเพื่อดูประวัติการเปลี่ยนสถานะของกล่องนั้น</sys:String>
   <sys:String x:Key="S.Hist.None">ยังไม่มีบันทึกการเปลี่ยนสถานะของกล่องนี้</sys:String>
+  <sys:String x:Key="S.Hist.Hour">ชั่วโมง</sys:String>
+  <sys:String x:Key="S.Hist.Min">นาที</sys:String>
+  <sys:String x:Key="S.Hist.Sec">วินาที</sys:String>
   <sys:String x:Key="S.Pc.LastWrite">เขียนล่าสุด {0}</sys:String>
   <sys:String x:Key="S.Pc.Rf">RF เกตเวย์</sys:String>
   <sys:String x:Key="S.Pc.Cb">Control Box</sys:String>

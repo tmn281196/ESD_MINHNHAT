@@ -53,12 +53,24 @@
   td, th { text-align: left; padding: 5px 14px 5px 6px; border-bottom: 1px solid var(--cardLine); }
   th { color: var(--muted); }
   .st { display: inline-block; min-width: 96px; text-align: center; font-weight: 700; padding: 0 8px; }
-  /* Change history of one box, laid out horizontally (oldest on the left, newest on the right). */
-  .histrow { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 6px 4px; }
-  .hitem { display: flex; flex-direction: column; align-items: center; gap: 3px; }
-  .hchip { display: inline-block; min-width: 96px; text-align: center; font-weight: 700; padding: 3px 10px; }
-  .htime { font: 12px "JetBrains Mono", Consolas, monospace; color: var(--muted); }
-  .harrow { align-self: center; color: var(--muted); font-weight: 700; font-size: 18px; padding: 0 2px; }
+  /* Change history of one box as a time chart: a status bar whose segment widths are the time the box spent in each
+     status, over an evenly divided time axis (oldest on the left, "now" on the right). */
+  .histchart { position: relative; width: 100%; }
+  .htrack { position: relative; height: 30px; background: #fff; border: 1px solid var(--cardLine); overflow: hidden; }
+  .hseg { position: absolute; top: 0; bottom: 0; }
+  .hgrid { position: absolute; top: 0; bottom: 0; width: 1px; background: rgba(0,0,0,.10); }
+  .hnow { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--bar); }
+  .haxis { position: relative; height: 18px; margin-top: 3px; }
+  .htick { position: absolute; top: 0; }
+  .htick i { position: absolute; left: 0; top: 0; width: 1px; height: 5px; background: var(--cardLine); }
+  .htlabel { position: absolute; top: 6px; white-space: nowrap; font: 11px "JetBrains Mono", Consolas, monospace; color: var(--muted); }
+  .histhead { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; margin: 16px 0 8px; }
+  .histhead h3 { margin: 0; }
+  .histmodes { display: inline-flex; }
+  .hmode { background: var(--card); border: 1px solid var(--cardLine); color: var(--ink); height: 26px; padding: 0 14px; font-size: 13px; font-weight: 600; }
+  .hmode + .hmode { border-left: 0; }
+  .hmode:hover { background: #E7ECF2; }
+  .hmode.on { background: var(--bar); color: #fff; border-color: var(--bar); }
   .log { background: var(--log); color: #fff; height: 160px; display: flex; flex-direction: column; }
   .log .h { background: var(--logHead); padding: 2px 5px 2px 8px; font-weight: 700; display: flex; align-items: center; gap: 2px; }
   .log .h span { flex: 1; }
@@ -101,7 +113,16 @@
   <div class="legend" id="legend"></div>
   <div class="empty" id="empty"></div>
   <div id="lines"></div>
-  <div id="historyBox" hidden><h3 id="historyTitle"></h3><div id="history"></div></div>
+  <div id="historyBox" hidden>
+    <div class="histhead">
+      <h3 id="historyTitle"></h3>
+      <div class="histmodes" id="histModes">
+        <button class="hmode" data-mode="hour" data-t="mHour"></button>
+        <button class="hmode" data-mode="min" data-t="mMin"></button>
+      </div>
+    </div>
+    <div id="history"></div>
+  </div>
 </main>
 <div class="log" id="logBox"><div class="h"><span>&gt;_ Console Log</span><button class="lbtn" id="logToggle"></button><button class="lbtn" id="logClear">🗑</button></div><pre id="log"></pre></div>
 <footer>
@@ -137,6 +158,7 @@ const TEXT = {
         notWatching: "Not watching. Enter the Firebase settings (Settings), then press Watch.", line: "Line", lineT: "Line {0}", db: "Database",
         settings: "Settings", watch: "Watch", stop: "Stop", box: "Box",
         history: "Change history", histTitle: "Line {0} · Box {1}", histHint: "Click a box to see its change history.", histNone: "No status change recorded for this box yet.",
+        mHour: "Hour", mMin: "Minute", mSec: "Second",
         noPc: "No PC writes this line yet", lastWrite: "last write {0}", rf: "RF Gateway", cb: "Control Box", conveyor: "Conveyor",
         connected: "connected", notConnected: "not connected", run: "moving", stopped: "stopped", never: "never", loading: "Loading…",
         noEvents: "No status change yet.", since: "Since {0}", heard: "Heard {0}", sec: "{0} s ago", min: "{0} min ago", hour: "{0} h ago", day: "{0} days ago",
@@ -148,6 +170,7 @@ const TEXT = {
         notWatching: "보기 중이 아닙니다. Firebase 설정(설정)을 입력한 뒤 보기를 누르세요.", line: "라인", lineT: "라인 {0}", db: "데이터베이스",
         settings: "설정", watch: "보기", stop: "중지", box: "박스",
         history: "변경 이력", histTitle: "라인 {0} · 박스 {1}", histHint: "박스를 클릭하면 해당 박스의 변경 이력이 표시됩니다.", histNone: "이 박스의 상태 변경 기록이 아직 없습니다.",
+        mHour: "시간", mMin: "분", mSec: "초",
         noPc: "아직 이 라인을 기록하는 PC가 없습니다", lastWrite: "마지막 기록 {0}", rf: "RF 게이트웨이", cb: "컨트롤 박스", conveyor: "컨베이어",
         connected: "연결됨", notConnected: "연결 안 됨", run: "작동 중", stopped: "정지", never: "없음", loading: "불러오는 중…",
         noEvents: "아직 상태 변경이 없습니다.", since: "{0}부터", heard: "수신 {0}", sec: "{0}초 전", min: "{0}분 전", hour: "{0}시간 전", day: "{0}일 전",
@@ -159,6 +182,7 @@ const TEXT = {
         notWatching: "ยังไม่ได้ดู ใส่การตั้งค่า Firebase (ตั้งค่า) แล้วกด ดู", line: "ไลน์", lineT: "ไลน์ {0}", db: "ฐานข้อมูล",
         settings: "ตั้งค่า", watch: "ดู", stop: "หยุด", box: "กล่อง",
         history: "ประวัติการเปลี่ยนสถานะ", histTitle: "ไลน์ {0} · กล่อง {1}", histHint: "คลิกกล่องเพื่อดูประวัติการเปลี่ยนสถานะของกล่องนั้น", histNone: "ยังไม่มีบันทึกการเปลี่ยนสถานะของกล่องนี้",
+        mHour: "ชั่วโมง", mMin: "นาที", mSec: "วินาที",
         noPc: "ยังไม่มี PC เขียนไลน์นี้", lastWrite: "เขียนล่าสุด {0}", rf: "RF เกตเวย์", cb: "Control Box", conveyor: "สายพาน",
         connected: "เชื่อมต่อแล้ว", notConnected: "ไม่ได้เชื่อมต่อ", run: "กำลังเดิน", stopped: "หยุด", never: "ยังไม่เคย", loading: "กำลังโหลด…",
         noEvents: "ยังไม่มีการเปลี่ยนสถานะ", since: "ตั้งแต่ {0}", heard: "ได้ยินล่าสุด {0}", sec: "{0} วินาทีที่แล้ว", min: "{0} นาทีที่แล้ว", hour: "{0} ชั่วโมงที่แล้ว", day: "{0} วันที่แล้ว",
@@ -349,6 +373,9 @@ const LOOK = { A: ["var(--active)", "#000", "active"], W: ["var(--warning)", "#f
 const look = (s) => LOOK[s] || ["var(--unused)", "#fff", null];
 // The box whose change history is shown (line + padded id, e.g. "05"); null = none picked, clicking a box toggles it.
 let selected = null;
+// Time scale of the history chart: "min" = the whole current hour (:00 to :00), "hour" = the whole day (00:00 to 00:00).
+const HIST_SPANS = { min: 3600000, hour: 86400000 };
+let histMode = HIST_SPANS[store.get("histMode", "hour")] ? store.get("histMode", "hour") : "hour";
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 function ago(ms) {
   if (!ms) return T("never");
@@ -459,12 +486,16 @@ function render() {
   renderHistory();
 }
 
-// The change history of the picked box, drawn as a horizontal strip (oldest on the left). The events of a line are the
-// latest 30 status changes of the whole line (what ESDCMS writes), so this shows the recent ones that are that box's.
+// The change history of the picked box as a time chart: a status bar over an evenly divided time axis, each segment as
+// wide as the time the box kept that status; where there is no data (before the first change, or after now) it stays
+// blank. The window is the whole current day (hour mode) or the current hour (minute mode), from 00:00 to 00:00, with a
+// "now" marker. A line keeps its latest 30 status changes, so in hour mode changes older than those 30 may be missing.
 function renderHistory() {
   if (selected && !watchers.some((w) => w.line === selected.line)) selected = null;   // its line stopped being watched
   $("historyBox").hidden = watchers.length === 0;
   if (watchers.length === 0) return;
+  $("histModes").hidden = !selected;
+  document.querySelectorAll(".hmode").forEach((b) => b.classList.toggle("on", b.dataset.mode === histMode));
   if (!selected) {
     $("historyTitle").textContent = T("history");
     setHtml($("history"), '<div style="color:var(--muted)">' + T("histHint") + "</div>");
@@ -473,15 +504,58 @@ function renderHistory() {
   $("historyTitle").textContent = T("histTitle", selected.line, selected.box);
   const w = watchers.find((x) => x.line === selected.line);
   if (!w.events) { setHtml($("history"), '<div style="color:var(--muted)">' + T("loading") + "</div>"); return; }
-  const evs = Object.entries(w.events).filter(([, e]) => e && String(e.box).padStart(2, "0") === selected.box);
-  evs.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));                        // oldest -> newest (left -> right)
+  const evs = Object.entries(w.events).filter(([, e]) => e && String(e.box).padStart(2, "0") === selected.box)
+    .sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));                         // oldest -> newest (left -> right)
   if (evs.length === 0) { setHtml($("history"), '<div style="color:var(--muted)">' + T("histNone") + "</div>"); return; }
-  setHtml($("history"), '<div class="histrow">' + evs.map(([, e], i) => {
-    const [bg, fg, key] = look(e.s);
-    return (i ? '<span class="harrow">&rarr;</span>' : "") +
-      '<div class="hitem"><span class="hchip" style="background:' + bg + ";color:" + fg + '">' + (key ? T(key) : esc(e.s)) +
-      '</span><span class="htime">' + clock(e.t) + "</span></div>";
-  }).join("") + "</div>");
+
+  const span = HIST_SPANS[histMode] || HIST_SPANS.hour;
+  const now = Date.now(), t0 = histWindowStart(histMode, now), tEnd = t0 + span;       // the whole day / hour (00 -> 00)
+  // Sampled bar: one cell per sample (an hour in hour mode, a minute in minute mode), coloured by the status in effect at
+  // the cell's start. No data (before the first change, or in the future) stays blank. This is sampling, not a smooth fill.
+  const sampleUnit = histMode === "hour" ? 3600000 : 60000, cells = Math.round(span / sampleUnit);
+  let segHtml = "";
+  for (let j = 0; j < cells; j++) {
+    const cs = t0 + j * sampleUnit;
+    if (cs > now) break;                                                               // future: blank
+    const s = statusAt(evs, cs);
+    if (!s) continue;                                                                  // before the first change: blank
+    const [bg, , key] = look(s);
+    segHtml += '<div class="hseg" style="left:' + (j / cells * 100) + "%;width:" + (100 / cells + 0.2) +
+      "%;background:" + bg + '" title="' + esc((key ? T(key) : s) + " · " + clock(cs)) + '"></div>';
+  }
+  const nowPct = Math.max(0, Math.min(100, (now - t0) / span * 100));
+  // A tick at every hour (hour mode: 00, 01 … 24) or every 5 min (minute mode); labels are thinned to fit the width.
+  const p2 = (n) => String(n).padStart(2, "0");
+  const unit = histMode === "hour" ? 3600000 : 300000, count = Math.round(span / unit);
+  const usable = Math.min(900, (window.innerWidth || 800) - 40), lblW = histMode === "hour" ? 28 : 46;
+  const maxLabels = Math.max(2, Math.floor(usable / lblW)), cands = histMode === "hour" ? [1, 2, 3, 4, 6, 8, 12] : [1, 2, 3, 6];
+  let labelEvery = cands[cands.length - 1];
+  for (const c of cands) { if (count / c <= maxLabels) { labelEvery = c; break; } }
+  let grids = "", ticks = "";
+  for (let j = 0; j <= count; j++) {
+    const pc = j / count * 100, d = new Date(t0 + j * unit);
+    grids += '<div class="hgrid" style="left:' + pc + '%"></div>';
+    const show = j % labelEvery === 0 || j === count;
+    const lab = histMode === "hour" ? (j === count ? "24" : p2(d.getHours())) : p2(d.getHours()) + ":" + p2(d.getMinutes());
+    const tf = j === 0 ? "translateX(0)" : j === count ? "translateX(-100%)" : "translateX(-50%)";
+    ticks += '<div class="htick" style="left:' + pc + '%"><i></i>' + (show ? '<span class="htlabel" style="transform:' + tf + '">' + lab + "</span>" : "") + "</div>";
+  }
+  setHtml($("history"), '<div class="histchart"><div class="htrack">' + grids + segHtml +
+    '<div class="hnow" style="left:' + nowPct + '%"></div></div><div class="haxis">' + ticks + "</div></div>");
+}
+
+// The status in effect at time t = the status of the last change at or before t (evs are oldest -> newest); null = none.
+function statusAt(evs, t) {
+  let s = null;
+  for (let i = 0; i < evs.length; i++) { if (evs[i][1].t <= t) s = evs[i][1].s; else break; }
+  return s;
+}
+// Start of the chart's window, aligned to the clock: the current day (hour mode) or the current hour (minute mode).
+function histWindowStart(mode, nowMs) {
+  const d = new Date(nowMs);
+  d.setMilliseconds(0); d.setSeconds(0); d.setMinutes(0);
+  if (mode === "hour") d.setHours(0);
+  return d.getTime();
 }
 
 // Replaces the content only when it changed (the page is drawn again every second: a box tooltip must stay open).
@@ -643,6 +717,14 @@ $("lines").addEventListener("click", (e) => {
   if (!g) return;
   const line = g.getAttribute("data-line"), box = g.getAttribute("data-box");
   selected = (selected && selected.line === line && selected.box === box) ? null : { line, box };
+  render();
+});
+// Pick the time scale of the history chart (hour / minute / second).
+$("histModes").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-mode]");
+  if (!b) return;
+  histMode = b.dataset.mode;
+  store.set("histMode", histMode);
   render();
 });
 $("bSettings").addEventListener("click", openSettings);
