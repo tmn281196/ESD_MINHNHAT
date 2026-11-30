@@ -30,12 +30,6 @@ public partial class MainWindow : Window
 	/// <summary>ESDCMS writes at least every 60 s (CloudUploader): later than this = the PC is not writing.</summary>
 	private const double PcLateS = 150;
 
-	/// <summary>View window of the history chart per mode (ms): the whole current hour ("min") or day ("hour").</summary>
-	private static readonly Dictionary<string, long> HistSpans = new Dictionary<string, long>
-	{
-		["min"] = 3600000L,
-		["hour"] = 86400000L
-	};
 
 	// Conveyor map, same sizes as the ESDCMS monitor (Monitoring/RootCanvas.cs): 20 slots of 90 px, 5 px apart.
 	private const int Slots = 20;
@@ -82,6 +76,10 @@ public partial class MainWindow : Window
 
 	/// <summary>The box whose change history is shown (line, padded id "05"); null = none picked. Clicking a box toggles it.</summary>
 	private (string Line, string Box)? _selected;
+
+	/// <summary>History chart zoom: null = the whole day (one cell per hour); else the epoch ms of the hour shown in detail
+	/// (one cell per minute). Clicking an hour zooms in; Back returns to the day.</summary>
+	private long? _histZoom;
 
 	/// <summary>Key of the state text while signing in or checking; null = idle.</summary>
 	private string _busyKey;
@@ -586,28 +584,42 @@ public partial class MainWindow : Window
 	}
 
 	/// <summary>
-	/// The change history of the picked box as a time chart: a status bar over an evenly divided time axis, the segment
-	/// widths being how long the box kept each status. The window ends at "now" and is 60 s / 60 min / 24 h wide (the
-	/// mode). A line keeps its latest 30 status changes (what ESDCMS writes), so older changes may fall outside a window.
+	/// The change history of the picked box as a sampled time chart. The day view fills the whole current day with one cell
+	/// per hour (00:00 to 00:00, a mark at every hour); clicking an hour zooms into it (one cell per minute of that hour,
+	/// marks every 5 min) with a Back button. Each cell is the status in effect at its start; no data (before the first
+	/// change, or in the future) stays blank. A line keeps its latest 30 status changes, so older changes may be missing.
 	/// </summary>
 	private void RenderHistory(List<(LineWatcher w, LineSnapshot snap)> snaps)
 	{
 		HistoryPanel.Children.Clear();
+		HistoryModes.Children.Clear();
 		if (_selected.HasValue && !snaps.Any(((LineWatcher w, LineSnapshot snap) x) => x.w.Line == _selected.Value.Line))
 		{
 			_selected = null;                                   // its line stopped being watched
+			_histZoom = null;
 		}
-		HistoryModes.Visibility = _selected.HasValue ? Visibility.Visible : Visibility.Collapsed;
-		UpdateModeButtons();
 		if (!_selected.HasValue)
 		{
+			_histZoom = null;
 			HistoryTitle.Text = Lang.T("S.Sec.History");
 			HistoryPanel.Children.Add(EmptyText(Lang.T("S.Hist.Hint")));
 			return;
 		}
 		string line = _selected.Value.Line;
 		string boxId = _selected.Value.Box;
-		HistoryTitle.Text = Lang.F("S.Hist.Title", line, boxId);
+		bool zoomed = _histZoom.HasValue;
+		HistoryTitle.Text = Lang.F("S.Hist.Title", line, boxId)
+			+ (zoomed ? " · " + DateTimeOffset.FromUnixTimeMilliseconds(_histZoom.Value).LocalDateTime.ToString("HH:00") : "");
+		if (zoomed)
+		{
+			Button back = new Button { Style = (Style)FindResource("HistModeButton"), Content = Lang.T("S.Hist.Back"), Background = TitleInk, Foreground = Brushes.White, BorderBrush = TitleInk };
+			back.Click += delegate { _histZoom = null; Render(); };
+			HistoryModes.Children.Add(back);
+		}
+		else
+		{
+			HistoryModes.Children.Add(new TextBlock { Text = Lang.T("S.Hist.Zoom"), Foreground = Muted, FontSize = 13.0, VerticalAlignment = VerticalAlignment.Center });
+		}
 		LineSnapshot snap = snaps.First(((LineWatcher w, LineSnapshot snap) x) => x.w.Line == line).snap;
 		if (!snap.EventsLoaded)
 		{
@@ -630,14 +642,13 @@ public partial class MainWindow : Window
 		}
 		evs = evs.OrderBy(((string key, JObject e) x) => x.key, StringComparer.Ordinal).ToList();
 
-		string mode = (_settings.HistMode == "min") ? "min" : "hour";
-		long span = HistSpans[mode];
 		long nowMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-		long t0 = HistWindowStart(mode, nowMs);             // start of the current day (hour mode) or hour (minute mode)
+		long t0 = zoomed ? _histZoom.Value : DayStart(nowMs);
+		long span = zoomed ? 3600000L : 86400000L;
 
-		// Sampled bar: one equal cell per sample (an hour in hour mode, a minute in minute mode), coloured by the status in
+		// Sampled bar: one equal cell per sample (an hour in the day view, a minute when zoomed), coloured by the status in
 		// effect at the cell's start. No data (before the first change, or in the future) stays blank. Sampling, not smooth.
-		long sampleUnit = (mode == "hour") ? 3600000L : 60000L;
+		long sampleUnit = zoomed ? 60000L : 3600000L;
 		int cells = (int)(span / sampleUnit);
 		Grid bars = new Grid();
 		for (int j = 0; j < cells; j++)
@@ -662,8 +673,8 @@ public partial class MainWindow : Window
 			bars.Children.Add(cell);
 		}
 
-		// Marks: a gridline at every hour (hour mode) or every 5 min (minute mode); the time is shown under each.
-		long markUnit = (mode == "hour") ? 3600000L : 300000L;
+		// Marks: a gridline at every hour (day view) or every 5 min (zoomed); the time is shown under each.
+		long markUnit = zoomed ? 300000L : 3600000L;
 		int marks = (int)(span / markUnit);
 		Grid gridlines = new Grid();
 		for (int j = 0; j < marks; j++)
@@ -677,22 +688,42 @@ public partial class MainWindow : Window
 			gridlines.Children.Add(gl);
 		}
 
-		// "Now" marker: a dark line at the current time within the window.
-		long nowRel = Math.Max(0L, Math.Min(span, nowMs - t0));
-		Grid nowOverlay = new Grid { IsHitTestVisible = false };
-		nowOverlay.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(Math.Max(1L, nowRel), GridUnitType.Star) });
-		nowOverlay.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(Math.Max(1L, span - nowRel), GridUnitType.Star) });
-		Border nowLine = new Border { BorderBrush = TitleInk, BorderThickness = new Thickness(0.0, 0.0, 2.0, 0.0) };
-		Grid.SetColumn(nowLine, 0);
-		nowOverlay.Children.Add(nowLine);
-
 		Grid trackArea = new Grid { Height = 30.0 };
 		trackArea.Children.Add(bars);
 		trackArea.Children.Add(gridlines);
-		trackArea.Children.Add(nowOverlay);
-		Border track = new Border { BorderBrush = CardLine, BorderThickness = new Thickness(1.0), Background = Brushes.White, Child = trackArea };
 
-		// Axis: the time under each mark (hour mode: 00, 01 … 24; minute mode: HH:mm).
+		// "Now" marker: a dark line at the current time, only when now is inside the window.
+		if (nowMs >= t0 && nowMs <= t0 + span)
+		{
+			long nowRel = nowMs - t0;
+			Grid nowOverlay = new Grid { IsHitTestVisible = false };
+			nowOverlay.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(Math.Max(1L, nowRel), GridUnitType.Star) });
+			nowOverlay.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(Math.Max(1L, span - nowRel), GridUnitType.Star) });
+			Border nowLine = new Border { BorderBrush = TitleInk, BorderThickness = new Thickness(0.0, 0.0, 2.0, 0.0) };
+			Grid.SetColumn(nowLine, 0);
+			nowOverlay.Children.Add(nowLine);
+			trackArea.Children.Add(nowOverlay);
+		}
+
+		Border track = new Border { BorderBrush = CardLine, BorderThickness = new Thickness(1.0), Background = Brushes.White, Child = trackArea };
+		if (!zoomed)
+		{
+			// Day view: click an hour to zoom into it.
+			long dayT0 = t0;
+			track.Cursor = Cursors.Hand;
+			track.MouseLeftButtonUp += delegate (object s, MouseButtonEventArgs ev)
+			{
+				double w = track.ActualWidth;
+				if (w > 0.0)
+				{
+					int hour = Math.Max(0, Math.Min(23, (int)(ev.GetPosition(track).X / w * 24.0)));
+					_histZoom = dayT0 + (long)hour * 3600000L;
+					Render();
+				}
+			};
+		}
+
+		// Axis: the time under each mark (day view: 00, 01 … 24; zoomed: HH:mm).
 		FontFamily mono = TryFindResource("MonoFont") as FontFamily;
 		Grid axis = new Grid { Height = 18.0, Margin = new Thickness(0.0, 3.0, 0.0, 0.0) };
 		for (int j = 0; j < marks; j++)
@@ -702,7 +733,7 @@ public partial class MainWindow : Window
 		for (int j = 0; j <= marks; j++)
 		{
 			DateTime mt = DateTimeOffset.FromUnixTimeMilliseconds(t0 + (long)j * markUnit).LocalDateTime;
-			string text = (mode == "hour") ? (j == marks ? "24" : mt.Hour.ToString("00")) : mt.ToString("HH:mm");
+			string text = zoomed ? mt.ToString("HH:mm") : (j == marks ? "24" : mt.Hour.ToString("00"));
 			TextBlock lbl = new TextBlock { Text = text, FontSize = 11.0, Foreground = Muted };
 			if (mono != null)
 			{
@@ -738,38 +769,10 @@ public partial class MainWindow : Window
 		return s;
 	}
 
-	/// <summary>Start of the chart's window, aligned to the clock: the current day (hour mode) or hour (minute mode).</summary>
-	private static long HistWindowStart(string mode, long nowMs)
+	/// <summary>Local midnight of the day that holds nowMs (epoch ms).</summary>
+	private static long DayStart(long nowMs)
 	{
-		DateTime now = DateTimeOffset.FromUnixTimeMilliseconds(nowMs).LocalDateTime;
-		DateTime start = (mode == "hour") ? now.Date : new DateTime(now.Year, now.Month, now.Day, now.Hour, 0, 0);
-		return new DateTimeOffset(start).ToUnixTimeMilliseconds();
-	}
-
-	/// <summary>Switches the time scale of the history chart (hour / minute / second); remembered in cloudviewer.json.</summary>
-	private void HistMode_Click(object sender, RoutedEventArgs e)
-	{
-		if (sender is Button b && b.Tag is string mode && _settings.HistMode != mode)
-		{
-			_settings.HistMode = mode;
-			TrySave();
-			Render();
-		}
-	}
-
-	/// <summary>Colours the active time-scale button; the other stays light. Anything but "min" counts as hour.</summary>
-	private void UpdateModeButtons()
-	{
-		bool isMin = _settings.HistMode == "min";
-		SetModeButton(ModeHour, !isMin);
-		SetModeButton(ModeMin, isMin);
-	}
-
-	private static void SetModeButton(Button b, bool on)
-	{
-		b.Background = on ? TitleInk : CardBack;
-		b.Foreground = on ? Brushes.White : Ink;
-		b.BorderBrush = on ? TitleInk : CardLine;
+		return new DateTimeOffset(DateTimeOffset.FromUnixTimeMilliseconds(nowMs).LocalDateTime.Date).ToUnixTimeMilliseconds();
 	}
 
 	/// <summary>Colour, text colour and name of a box status, as on the ESDCMS monitor.</summary>

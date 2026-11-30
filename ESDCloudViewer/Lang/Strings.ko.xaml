@@ -14,9 +14,8 @@
   <sys:String x:Key="S.Hist.Title">라인 {0} · 박스 {1}</sys:String>
   <sys:String x:Key="S.Hist.Hint">박스를 클릭하면 해당 박스의 변경 이력이 표시됩니다.</sys:String>
   <sys:String x:Key="S.Hist.None">이 박스의 상태 변경 기록이 아직 없습니다.</sys:String>
-  <sys:String x:Key="S.Hist.Hour">시간</sys:String>
-  <sys:String x:Key="S.Hist.Min">분</sys:String>
-  <sys:String x:Key="S.Hist.Sec">초</sys:String>
+  <sys:String x:Key="S.Hist.Back">← 뒤로</sys:String>
+  <sys:String x:Key="S.Hist.Zoom">시간을 클릭하면 확대됩니다</sys:String>
   <sys:String x:Key="S.Pc.LastWrite">마지막 기록 {0}</sys:String>
   <sys:String x:Key="S.Pc.Rf">RF 게이트웨이</sys:String>
   <sys:String x:Key="S.Pc.Cb">컨트롤 박스</sys:String>

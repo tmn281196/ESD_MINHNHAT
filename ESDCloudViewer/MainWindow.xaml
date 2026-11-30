@@ -183,10 +183,7 @@
           <StackPanel Name="LinesPanel" />
           <StackPanel Orientation="Horizontal" Margin="0 16 0 8">
             <TextBlock Name="HistoryTitle" Style="{StaticResource SectionTitle}" Text="{DynamicResource S.Sec.History}" Margin="0 0 12 0" VerticalAlignment="Center" />
-            <StackPanel Name="HistoryModes" Orientation="Horizontal" VerticalAlignment="Center">
-              <Button Name="ModeHour" Tag="hour" Style="{StaticResource HistModeButton}" Margin="0 0 -1 0" Content="{DynamicResource S.Hist.Hour}" Click="HistMode_Click" />
-              <Button Name="ModeMin" Tag="min" Style="{StaticResource HistModeButton}" Content="{DynamicResource S.Hist.Min}" Click="HistMode_Click" />
-            </StackPanel>
+            <StackPanel Name="HistoryModes" Orientation="Horizontal" VerticalAlignment="Center" />
           </StackPanel>
           <StackPanel Name="HistoryPanel" HorizontalAlignment="Stretch" />
         </StackPanel>
